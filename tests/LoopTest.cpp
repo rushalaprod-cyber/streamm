@@ -62,12 +62,14 @@ class Recorder : public juce::AudioIODeviceCallback
 public:
     juce::AudioBuffer<float> rec;
     std::atomic<int> pos { 0 };
+    std::atomic<double> firstMs { 0.0 };
     double rate = 48000;
     void audioDeviceIOCallbackWithContext (const float* const* in, int numIn, float* const* out, int numOut, int n,
                                            const juce::AudioIODeviceCallbackContext&) override
     {
         for (int c = 0; c < numOut; ++c) if (out[c] != nullptr) juce::FloatVectorOperations::clear (out[c], n);
         const int p = pos.load();
+        if (p == 0) firstMs = juce::Time::getMillisecondCounterHiRes() - 1000.0 * n / rate;
         const int m = juce::jmin (n, rec.getNumSamples() - p);
         for (int c = 0; c < juce::jmin (2, numIn); ++c)
             if (in[c] != nullptr && m > 0) rec.copyFrom (c, p, in[c], m);
@@ -86,6 +88,7 @@ public:
         juce::AudioBuffer<float> buf (2, block);
         juce::MidiBuffer midi;
         const double start = juce::Time::getMillisecondCounterHiRes();
+        startMs = start;
         uint64_t frame = 0;
         while (! threadShouldExit())
         {
@@ -93,7 +96,10 @@ public:
             {
                 const double t = (double) (frame + (uint64_t) i) / rate;
                 buf.setSample (0, i, (float) (0.5 * std::sin (2 * juce::MathConstants<double>::pi * 997.0 * t)));
-                buf.setSample (1, i, (float) (0.5 * std::sin (2 * juce::MathConstants<double>::pi * 1499.0 * t)));
+                // right channel: a 5 ms burst every 2 s, used to measure the real latency DAW -> OBS side
+                const uint64_t f = frame + (uint64_t) i, period = (uint64_t) (2.0 * rate);
+                const bool burst = (f % period) < (uint64_t) (0.005 * rate);
+                buf.setSample (1, i, burst ? (float) (0.5 * std::sin (2 * juce::MathConstants<double>::pi * 3000.0 * t)) : 0.0f);
             }
             plugin.processBlock (buf, midi);
             frame += (uint64_t) block;
@@ -104,6 +110,7 @@ public:
     }
     juce::AudioPluginInstance& plugin;
     double rate; int block;
+    std::atomic<double> startMs { 0.0 };
 };
 
 int main (int argc, char** argv)
@@ -213,6 +220,29 @@ int main (int argc, char** argv)
     check (clicks == 0, "aucun clic / craquement : " + juce::String (clicks) + " fenetre(s) avec discontinuite");
     check (lowSnr == 0, "qualite : SNR minimal " + juce::String (minSnr, 1) + " dB par fenetre de 20 ms (voie gauche, 997 Hz)");
     check (std::abs (freq - 997.0) < 0.5, "hauteur : " + juce::String (freq, 3) + " Hz mesures pour 997 Hz");
+
+    // latency: burst onsets on the right channel
+    {
+        const float* r = recorder.rec.getReadPointer (1);
+        juce::Array<double> lat;
+        int i = 0;
+        while (i < n)
+        {
+            if (std::abs (r[i]) > 0.1f)
+            {
+                const double tMs = recorder.firstMs.load() + 1000.0 * i / rate;
+                const double k = std::floor ((tMs - daw.startMs.load()) / 2000.0);
+                lat.add (tMs - (daw.startMs.load() + k * 2000.0));
+                i += (int) (rate * 0.5);
+            }
+            else ++i;
+        }
+        lat.sort();
+        const double med = lat.isEmpty() ? -1.0 : lat[lat.size() / 2];
+        check (! lat.isEmpty() && med > 0.0 && med < 200.0,
+               "latence reelle DAW -> capture (cote OBS / Discord) : mediane " + juce::String (med, 1) + " ms sur " + juce::String (lat.size())
+               + " mesures (min " + juce::String (lat.isEmpty() ? 0.0 : lat.getFirst(), 1) + ", max " + juce::String (lat.isEmpty() ? 0.0 : lat.getLast(), 1) + ")");
+    }
 
     plugin->releaseResources();
     plugin.reset();
