@@ -6,7 +6,7 @@ Chaque vérification affiche « ok » ou « ECHEC » ; chaque programme rend 1 s
 |---|---|---|
 | Linux x86_64 | conteneur cloud, GCC 13.3, CMake 3.28, xvfb, 13 déc. 2026 | `streammCoreTests` **63/63**, `streammHostTest` **46/46**, `streammUiTest` **4/4**, pluginval niveau 8 **SUCCESS** |
 | Windows x64 | GitHub Actions windows-2022, MSVC 2022, 13 déc. 2026 | `streammCoreTests` **63/63**, `streammHostTest` **46/46**, `streammUiTest` **4/4**, pluginval niveau 8 **SUCCESS**, moteur `--selftest` ok, AAX compilé (non signé), installateur Inno Setup construit |
-| macOS universel | GitHub Actions | **pas encore passé** : runners macOS indisponibles chez GitHub (job annulé faute de machine), relancé |
+| macOS universel (arm64 + x86_64) | GitHub Actions macos-latest, Xcode 26.6, 13 déc. 2026 | `streammCoreTests` **63/63**, `streammHostTest` **46/46**, `streammUiTest` **4/4**, pluginval niveau 8 **SUCCESS**, `auval -v aufx Stmm Rush` **AU VALIDATION SUCCEEDED**, moteur `--selftest` ok (CoreAudio), VST3 / moteur / pilote « streamm Audio » universels (lipo), AAX compilé (non signé), .pkg construit. Le pilote n'a pas pu être chargé sur le runner (pas d'installation système) : à vérifier sur le Mac de rush |
 | Scénario réel (DAW + périphérique virtuel + OBS / Discord) | PC / Mac de rush | **pas encore fait** — `streammLoopTest` est prêt pour ça |
 
 ## streammCoreTests (transport, convertisseur, moteur ; sans DAW ni carte son)
