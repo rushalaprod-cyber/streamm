@@ -123,7 +123,7 @@ jobs:
 
   macos:
     name: macOS universel (VST3, AU, AAX, moteur, peripherique, .pkg)
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - name: Configuration
