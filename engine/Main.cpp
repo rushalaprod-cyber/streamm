@@ -134,7 +134,11 @@ public:
         m.addSeparator();
         m.addItem (FR ("Quitter le moteur"), [] { juce::JUCEApplication::getInstance()->systemRequestedQuit(); });
         (void) e;
+       #if JUCE_MAC
         showDropdownMenu (m);
+       #else
+        m.showMenuAsync (juce::PopupMenu::Options());
+       #endif
     }
 private:
     void timerCallback() override
