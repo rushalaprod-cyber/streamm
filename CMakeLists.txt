@@ -171,3 +171,16 @@ if(STREAMM_TESTS)
         juce::juce_audio_utils
         juce::juce_recommended_config_flags)
 endif()
+
+# ---------------------------------------------------------------- test de boucle sur une vraie machine (peripherique virtuel installe)
+if(STREAMM_TESTS)
+    juce_add_console_app(streammLoopTest PRODUCT_NAME "streammLoopTest")
+    target_sources(streammLoopTest PRIVATE tests/LoopTest.cpp)
+    target_compile_definitions(streammLoopTest PRIVATE
+        JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_PLUGINHOST_VST3=1 JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_WASAPI=1 JUCE_ASIO=0)
+    if(MSVC)
+        target_compile_options(streammLoopTest PRIVATE /utf-8)
+    endif()
+    target_link_libraries(streammLoopTest PRIVATE
+        juce::juce_audio_processors juce::juce_audio_utils juce::juce_recommended_config_flags)
+endif()
