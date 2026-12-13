@@ -7,8 +7,12 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 env:
   VERSION: "1.0.0"
+  RELEASE_TAG: "v1.0.0-preview"
 
 jobs:
   linux:
@@ -101,6 +105,21 @@ jobs:
           & "$iscc" /DAppVersion=$env:VERSION "/DStage=$PWD\dist\windows" /O"$PWD\dist\out" installer\windows\streamm.iss
           if ($LASTEXITCODE -ne 0) { exit 1 }
           Get-ChildItem dist\out
+      - name: Publication (page de telechargement)
+        if: github.event_name != 'pull_request'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          Compress-Archive -Path dist\windows\VST3\streamm.vst3 -DestinationPath dist\out\streamm-$env:VERSION-windows-vst3.zip -Force
+          Compress-Archive -Path dist\windows\AAX\streamm.aaxplugin -DestinationPath dist\out\streamm-$env:VERSION-windows-aax-non-signe.zip -Force
+          Compress-Archive -Path "dist\windows\streamm Engine.exe" -DestinationPath dist\out\streamm-$env:VERSION-windows-moteur.zip -Force
+          Compress-Archive -Path build\streammLoopTest_artefacts\Release\streammLoopTest.exe -DestinationPath dist\out\streamm-$env:VERSION-windows-test-de-boucle.zip -Force
+          gh release view $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --prerelease --target $env:GITHUB_SHA --title "streamm $env:VERSION (preversion de test)" --notes "Builds automatiques non signes. Installation : docs/INSTALLATION.md"
+          }
+          gh release upload $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --clobber (Get-ChildItem dist\out\*).FullName
       - uses: actions/upload-artifact@v4
         with:
           name: streamm-windows-installateur
@@ -170,6 +189,20 @@ jobs:
           cp -R "build/streammEngine_artefacts/Release/streamm Engine.app" $S/
           cp docs/*.md $S/docs/
           bash installer/macos/build_pkg.sh "$PWD/$S" "$VERSION" "$PWD/dist/out"
+      - name: Publication (page de telechargement)
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist/macos
+          ditto -c -k --keepParent VST3/streamm.vst3 ../out/streamm-$VERSION-macos-vst3.zip
+          ditto -c -k --keepParent AU/streamm.component ../out/streamm-$VERSION-macos-au.zip
+          ditto -c -k --keepParent AAX/streamm.aaxplugin ../out/streamm-$VERSION-macos-aax-non-signe.zip
+          cd ../..
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" \
+              --title "streamm $VERSION (preversion de test)" --notes "Builds automatiques non signes. Installation : docs/INSTALLATION.md"
+          gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --clobber dist/out/*
       - uses: actions/upload-artifact@v4
         with:
           name: streamm-macos-installateur
