@@ -5,8 +5,8 @@ Chaque vérification affiche « ok » ou « ECHEC » ; chaque programme rend 1 s
 | Plateforme | Machine | Résultat |
 |---|---|---|
 | Linux x86_64 | conteneur cloud, GCC 13.3, CMake 3.28, xvfb, 13 déc. 2026 | `streammCoreTests` **63/63**, `streammHostTest` **46/46**, `streammUiTest` **4/4**, pluginval niveau 8 **SUCCESS** |
-| Windows 10/11 x64 | GitHub Actions | **pas encore lancé** (CI refusée par GitHub : facturation du compte) |
-| macOS universel | GitHub Actions | **pas encore lancé** (idem) |
+| Windows x64 | GitHub Actions windows-2022, MSVC 2022, 13 déc. 2026 | `streammCoreTests` **63/63**, `streammHostTest` **46/46**, `streammUiTest` **4/4**, pluginval niveau 8 **SUCCESS**, moteur `--selftest` ok, AAX compilé (non signé), installateur Inno Setup construit |
+| macOS universel | GitHub Actions | **pas encore passé** : runners macOS indisponibles chez GitHub (job annulé faute de machine), relancé |
 | Scénario réel (DAW + périphérique virtuel + OBS / Discord) | PC / Mac de rush | **pas encore fait** — `streammLoopTest` est prêt pour ça |
 
 ## streammCoreTests (transport, convertisseur, moteur ; sans DAW ni carte son)
