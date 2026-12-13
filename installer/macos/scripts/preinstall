@@ -1,0 +1,4 @@
+#!/bin/sh
+# stop a running engine before replacing it
+pkill -x "streamm Engine" 2>/dev/null || true
+exit 0

@@ -1,0 +1,191 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  VERSION: "1.0.0"
+
+jobs:
+  linux:
+    name: Linux (tests de reference)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependances
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q libasound2-dev libfontconfig1-dev libxrandr-dev libxcursor-dev libxinerama-dev \
+            libxext-dev libxcomposite-dev libfreetype-dev xvfb
+      - name: Configuration
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+      - name: Compilation
+        run: cmake --build build --parallel 4 --target streamm_VST3 streammEngine streammCoreTests streammHostTest streammUiTest
+      - name: Tests du transport, du convertisseur et du moteur
+        run: ./build/streammCoreTests
+      - name: Test dans un hote VST3 reel
+        run: xvfb-run -a ./build/streammHostTest_artefacts/Release/streammHostTest
+      - name: Allocations et captures de l'interface
+        working-directory: build
+        run: xvfb-run -a ./streammUiTest_artefacts/Release/streammUiTest
+      - name: pluginval (niveau 8)
+        run: |
+          curl -sL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Linux.zip
+          unzip -q pluginval.zip
+          xvfb-run -a ./pluginval --strictness-level 8 --validate-in-process --skip-gui-tests --output-dir pluginval-log \
+            build/streamm_artefacts/Release/VST3/streamm.vst3
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: streamm-linux-captures-et-journaux
+          path: |
+            build/streamm-ui*.png
+            pluginval-log
+
+  windows:
+    name: Windows x64 (VST3, AAX, moteur, installateur)
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configuration
+        run: cmake -B build -G "Visual Studio 17 2022" -A x64
+      - name: Compilation
+        run: cmake --build build --config Release --parallel --target streamm_VST3 streamm_AAX streammEngine streammCoreTests streammHostTest streammUiTest
+      - name: Tests du transport, du convertisseur et du moteur
+        run: .\build\Release\streammCoreTests.exe
+      - name: Test dans un hote VST3 reel
+        run: .\build\streammHostTest_artefacts\Release\streammHostTest.exe
+      - name: Allocations et captures de l'interface
+        working-directory: build
+        run: .\streammUiTest_artefacts\Release\streammUiTest.exe
+      - name: Moteur (demarrage, memoire partagee, types audio)
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath ".\build\streammEngine_artefacts\Release\streamm Engine.exe" -ArgumentList "--selftest" -Wait -PassThru -WorkingDirectory $PWD
+          Get-Content .\streamm-engine-selftest.txt
+          if ($p.ExitCode -ne 0) { exit 1 }
+      - name: pluginval (niveau 8)
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip -OutFile pluginval.zip
+          Expand-Archive pluginval.zip -DestinationPath pv
+          $p = Start-Process -FilePath .\pv\pluginval.exe -ArgumentList '--strictness-level','8','--validate-in-process','--output-dir','pluginval-log','build\streamm_artefacts\Release\VST3\streamm.vst3' -Wait -PassThru -NoNewWindow
+          Get-ChildItem pluginval-log | ForEach-Object { Get-Content $_.FullName | Select-Object -Last 15 }
+          if ($p.ExitCode -ne 0) { exit 1 }
+      - name: Preparation de l'installateur
+        shell: pwsh
+        run: |
+          $s = "dist\windows"
+          New-Item -ItemType Directory -Force -Path "$s\VST3","$s\AAX","$s\docs","$s\VBCABLE" | Out-Null
+          Copy-Item -Recurse build\streamm_artefacts\Release\VST3\streamm.vst3 "$s\VST3\"
+          Copy-Item -Recurse build\streamm_artefacts\Release\AAX\streamm.aaxplugin "$s\AAX\"
+          Copy-Item "build\streammEngine_artefacts\Release\streamm Engine.exe" "$s\"
+          Copy-Item docs\*.md "$s\docs\"
+          # VB-CABLE : paquet officiel de VB-Audio, redistribue tel quel (licence donationware, voir docs)
+          $page = (Invoke-WebRequest -Uri https://vb-audio.com/Cable/ -UseBasicParsing).Content
+          $m = [regex]::Match($page, 'https://download\.vb-audio\.com/Download_CABLE/VBCABLE_Driver_Pack\d+\.zip')
+          $url = if ($m.Success) { $m.Value } else { "https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack46.zip" }
+          Write-Host "VB-CABLE : $url"
+          Invoke-WebRequest -Uri $url -OutFile vbcable.zip
+          Expand-Archive vbcable.zip -DestinationPath "$s\VBCABLE"
+          Get-ChildItem "$s\VBCABLE"
+      - name: Installateur (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; }
+          & "$iscc" /DAppVersion=$env:VERSION "/DStage=$PWD\dist\windows" /O"$PWD\dist\out" installer\windows\streamm.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Get-ChildItem dist\out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: streamm-windows-installateur
+          path: dist/out/*.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: streamm-windows-plugins-et-moteur
+          path: |
+            dist/windows/VST3
+            dist/windows/AAX
+            dist/windows/streamm Engine.exe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: streamm-windows-captures-et-journaux
+          path: |
+            build/streamm-ui*.png
+            pluginval-log
+
+  macos:
+    name: macOS universel (VST3, AU, AAX, moteur, peripherique, .pkg)
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configuration
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+      - name: Compilation
+        run: cmake --build build --parallel 3 --target streamm_VST3 streamm_AU streamm_AAX streammEngine streammCoreTests streammHostTest streammUiTest
+      - name: Architectures
+        run: |
+          lipo -info build/streamm_artefacts/Release/VST3/streamm.vst3/Contents/MacOS/streamm
+          lipo -info "build/streammEngine_artefacts/Release/streamm Engine.app/Contents/MacOS/streamm Engine"
+      - name: Tests du transport, du convertisseur et du moteur
+        run: ./build/streammCoreTests
+      - name: Test dans un hote VST3 reel
+        run: ./build/streammHostTest_artefacts/Release/streammHostTest
+      - name: Allocations et captures de l'interface
+        working-directory: build
+        run: ./streammUiTest_artefacts/Release/streammUiTest
+      - name: Moteur (demarrage, memoire partagee, types audio)
+        run: |
+          "build/streammEngine_artefacts/Release/streamm Engine.app/Contents/MacOS/streamm Engine" --selftest
+          cat streamm-engine-selftest.txt
+      - name: auval (AU)
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R build/streamm_artefacts/Release/AU/streamm.component ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar || true
+          sleep 2
+          auval -v aufx Stmm Rush
+      - name: pluginval (niveau 8)
+        run: |
+          curl -sL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip
+          unzip -q pluginval.zip
+          ./pluginval.app/Contents/MacOS/pluginval --strictness-level 8 --validate-in-process --output-dir pluginval-log \
+            build/streamm_artefacts/Release/VST3/streamm.vst3
+      - name: Peripherique virtuel « streamm Audio » (BlackHole v0.7.2 renomme)
+        run: bash installer/macos/build_driver.sh "$PWD/dist/macos/driver"
+      - name: Installateur .pkg
+        run: |
+          S=dist/macos
+          mkdir -p $S/VST3 $S/AU $S/AAX $S/docs
+          cp -R build/streamm_artefacts/Release/VST3/streamm.vst3 $S/VST3/
+          cp -R build/streamm_artefacts/Release/AU/streamm.component $S/AU/
+          cp -R build/streamm_artefacts/Release/AAX/streamm.aaxplugin $S/AAX/
+          cp -R "build/streammEngine_artefacts/Release/streamm Engine.app" $S/
+          cp docs/*.md $S/docs/
+          bash installer/macos/build_pkg.sh "$PWD/$S" "$VERSION" "$PWD/dist/out"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: streamm-macos-installateur
+          path: dist/out/*.pkg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: streamm-macos-plugins-moteur-peripherique
+          path: |
+            dist/macos/VST3
+            dist/macos/AU
+            dist/macos/AAX
+            dist/macos/driver
+            dist/macos/streamm Engine.app
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: streamm-macos-captures-et-journaux
+          path: |
+            build/streamm-ui*.png
+            pluginval-log

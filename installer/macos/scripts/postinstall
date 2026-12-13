@@ -1,0 +1,9 @@
+#!/bin/sh
+DRV="/Library/Audio/Plug-Ins/HAL/streamm Audio.driver"
+chown -R root:wheel "$DRV"
+find "$DRV" -type d -exec chmod 755 {} \;
+find "$DRV" -type f -exec chmod 644 {} \;
+find "$DRV/Contents/MacOS" -type f -exec chmod 755 {} \;
+# reload CoreAudio so "streamm Audio" appears without restarting the Mac
+launchctl kickstart -k system/com.apple.audio.coreaudiod 2>/dev/null || killall -9 coreaudiod 2>/dev/null || true
+exit 0

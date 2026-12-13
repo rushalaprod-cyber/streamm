@@ -1,0 +1,6 @@
+build*/
+external/
+dist/
+.DS_Store
+*.user
+streamm-*.png
